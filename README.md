@@ -8,6 +8,8 @@
 
 > 快照说明：本仓库为 2026-12-23 的代码快照，线上后续演进未同步至此；测试夹具与注释均已匿名化。第三方素材许可见 [NOTICE](NOTICE)，架构概览见 [ARCHITECTURE.md](ARCHITECTURE.md)。
 
+当前版本：[v0.1.0](https://github.com/sherhyf8311-ship-it/human-memory-bot/releases/tag/v0.1.0) · [CHANGELOG](CHANGELOG.md)
+
 ## 核心能力
 
 - **场景级记忆抽取管线**：消息落库后按对话场景切分（时间间隔 / 条数 / 字符上限），每个场景对应一次模型调用；模型输出结构化记忆、关系、承诺、实体、事件进展与原文引用。系统对模型输出执行逐字引用校验（要求引用文本命中原文），再经二次语义校验后分层入库，以降低生成式抽取的噪声。
@@ -82,6 +84,12 @@ python -m pytest -q
 
 - `app/assets/prank/0.png / 1.png / 2.png`（撅 meme 模板帧）来自 meme-generator-contrib（MIT），署名与许可全文见 [NOTICE](NOTICE)。
 - 「吃」动画模板及其头像遮罩涉及受版权保护的角色美术，**不在本仓库分发**；模板缺失时该命令回退为文字回复，详见 [NOTICE](NOTICE)。
+
+## 版本与维护
+
+- 版本号遵循语义化版本（SemVer），当前 `v0.1.0`，以 `app/__init__.py` 的 `__version__` 为准。
+- 每次发布同步更新 [CHANGELOG.md](CHANGELOG.md)，打 `vX.Y.Z` tag 并创建 GitHub Release。
+- 公开仓库保持“干净历史”：不重写已发布历史，后续以正常提交递增版本。
 
 ## License
 
