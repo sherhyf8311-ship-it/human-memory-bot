@@ -1,0 +1,10 @@
+aiohttp>=3.10,<4
+aiosqlite>=0.20,<1
+pydantic>=2.8,<3
+pydantic-settings>=2.4,<3
+python-dotenv>=1.0,<2
+tzdata>=2024.1
+numpy>=1.26,<3
+onnxruntime>=1.20,<2
+tokenizers>=0.20,<1
+Pillow>=10,<12

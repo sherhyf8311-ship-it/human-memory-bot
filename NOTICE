@@ -1,0 +1,45 @@
+Third-party materials
+=====================
+
+Bundled
+-------
+app/assets/prank/0.png, 1.png, 2.png
+    The "do" (撅) meme template frames, from MemeCrafters/meme-generator-contrib
+    (https://github.com/MemeCrafters/meme-generator-contrib), MIT License.
+    Copyright (c) MemeCrafters and meme-generator-contrib contributors.
+    The MIT license text of that project is reproduced below.
+
+NOT bundled
+-----------
+The "eat" (吃) animation template (`eat_template.gif`) and its per-frame avatar
+masks are derived from a copyrighted character animation (猫猫虫咖波 / Capoo).
+They are intentionally NOT redistributed in this repository.
+`PrankSystem.render_eat_sticker` returns None when the template is absent and
+the command falls back to a plain-text reply. To enable the animated version
+locally, supply your own properly licensed template at
+`app/assets/prank/eat_template.gif` together with matching per-frame masks
+under `app/assets/prank/masks/`.
+
+meme-generator-contrib MIT License
+----------------------------------
+MIT License
+
+Copyright (c) MemeCrafters and meme-generator-contrib contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

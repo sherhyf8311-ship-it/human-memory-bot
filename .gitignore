@@ -1,0 +1,35 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# secrets / local config
+.env
+.env.*
+!.env.example
+providers.json
+providers.rebuild.json
+control_overrides.json
+data/
+*.db
+*.db-wal
+*.db-shm
+keys/
+*.pem
+*_rsa
+id_rsa*
+
+# Android local
+mobile/android/local.properties
+mobile/android/.gradle/
+**/build/
+mobile/android/app/src/main/assets/control_key
+mobile/android/app/src/main/assets/id_rsa
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

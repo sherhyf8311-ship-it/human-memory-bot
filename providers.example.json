@@ -1,0 +1,38 @@
+{
+  "chat": ["glm", "glm-backup"],
+  "extract": ["glm", "glm-backup"],
+  "providers": {
+    "glm": {
+      "base_url": "https://open.bigmodel.cn/api/paas/v4",
+      "api_key_env": "GLM_API_KEY",
+      "model": "glm-4.7-flash",
+      "timeout": 30,
+      "max_tokens": 300,
+      "temperature": 0.8
+    },
+    "glm-backup": {
+      "base_url": "https://open.bigmodel.cn/api/paas/v4",
+      "api_key_env": "GLM_API_KEY",
+      "model": "glm-4.5-flash",
+      "timeout": 30,
+      "max_tokens": 300,
+      "temperature": 0.8
+    },
+    "local": {
+      "base_url": "http://127.0.0.1:11434/v1",
+      "api_key": "ollama",
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
+      "timeout": 90,
+      "max_tokens": 300,
+      "temperature": 0.8
+    },
+    "deepseek": {
+      "base_url": "https://api.deepseek.com/v1",
+      "api_key_env": "DEEPSEEK_API_KEY",
+      "model": "deepseek-flash",
+      "timeout": 30,
+      "max_tokens": 300,
+      "temperature": 0.8
+    }
+  }
+}
