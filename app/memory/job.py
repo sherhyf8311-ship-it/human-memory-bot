@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from datetime import datetime, timedelta, tzinfo
 from typing import Any
 
@@ -61,16 +62,64 @@ class MemoryScheduler:
             await self._run_once()
 
     async def _run_once(self) -> None:
+        diary_enabled = bool(getattr(self.settings, "diary_enabled", False))
+        replaces = bool(
+            getattr(self.settings, "diary_replace_nightly_extract", False)
+        )
+        diary_done = False
+        if diary_enabled:
+            try:
+                from ..diary import DiaryService
+
+                yesterday = (datetime.now(self.tz) - timedelta(days=1)).strftime(
+                    "%Y-%m-%d"
+                )
+                diary = DiaryService(
+                    store=self.store,
+                    router=getattr(self.extractor, "router", None),
+                    settings=self.settings,
+                    tz=self.tz,
+                )
+                entry = await diary.generate_day(yesterday)
+                diary_done = entry is not None
+                log.info(
+                    "diary job finished date=%s wrote=%s title=%s",
+                    yesterday,
+                    diary_done,
+                    (entry or {}).get("title", ""),
+                )
+            except Exception:  # noqa: BLE001 - keep scheduler alive
+                log.exception("diary job failed")
+        if not (replaces and diary_done):
+            try:
+                result = await self.extractor.run()
+                log.info("memory job finished: %s", result)
+            except Exception:  # noqa: BLE001 - keep scheduler alive
+                log.exception("memory job failed")
+            await self.run_pending_reviews(limit=20)
         try:
-            result = await self.extractor.run()
-            log.info("memory job finished: %s", result)
-        except Exception:  # noqa: BLE001 - keep scheduler alive
-            log.exception("memory job failed")
-        await self.run_pending_reviews(limit=20)
+            retention_days = max(
+                1, int(getattr(self.settings, "memory_raw_retention_days", 90) or 90)
+            )
+            removed = await self.store.cleanup_before(
+                int(time.time()) - retention_days * 86400
+            )
+            if removed:
+                log.info("raw messages pruned: %s", removed)
+        except Exception:  # noqa: BLE001 - retention must not kill scheduler
+            log.exception("raw message retention failed")
+        try:
+            from ..social import nightly_feedback_update
+
+            updated = await nightly_feedback_update(self.store)
+            if updated:
+                log.info("social feedback updated rows=%s", updated)
+        except Exception:  # noqa: BLE001 - feedback stats must not kill scheduler
+            log.debug("social feedback update failed", exc_info=True)
 
     async def run_pending_reviews(self, *, limit: int = 8) -> dict[str, Any]:
         """Strong-model review of queued conflicts/corrections/thread events."""
-        if not getattr(self.settings, "memory_review_enabled", True):
+        if not getattr(self.settings, "memory_review_enabled", False):
             return {"enabled": False, "processed": 0, "failed": 0}
         router = getattr(self.extractor, "router", None)
         if router is None:
@@ -97,7 +146,7 @@ class MemoryScheduler:
         )
         while True:
             await asyncio.sleep(interval)
-            if not getattr(self.settings, "memory_review_enabled", True):
+            if not getattr(self.settings, "memory_review_enabled", False):
                 continue
             from .review import pending_review_count
 

@@ -130,7 +130,7 @@ async def test_specific_version_is_found_and_names_other_rooms(store):
         group_id=2,
         user_id=52,
         nickname="乙",
-        content="小红天天催 GPT-6.3 发布",
+        content="恶魔妹妹天天催 GPT-6.3 发布",
         ts=now - 900,
     )
     await store.add_message(
@@ -154,7 +154,7 @@ async def test_specific_version_is_found_and_names_other_rooms(store):
         other = await engine.brief(3, 0, "6.3 什么时候发布", [], before=now)
         assert other.decision == "insufficient"
         assert "组甲" in other.note and "组乙" in other.note
-        assert "小红" not in other.note and "网页" not in other.note
+        assert "恶魔妹妹" not in other.note and "网页" not in other.note
         generic = await engine.brief(3, 0, "？！", [], before=now)
         assert generic.hits == []
     finally:

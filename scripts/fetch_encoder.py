@@ -9,12 +9,12 @@ from http.client import IncompleteRead
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-REPOSITORY = "Xenova/bge-small-zh-v1.5"
-REVISION = "75c43b069aac4d136ba6bc1122f995fedcfd2781"
-# HF LFS SHA-256 for ONNX; tokenizer verified against git blob cdb3043fc938fc918c06e66cf704c2ba58f88747.
+REPOSITORY = "Xenova/bge-base-zh-v1.5"
+REVISION = "71e50dc531959f9e04ebf190ea25b00261a0a186"
+# HF LFS SHA-256 for ONNX and tokenizer.
 FILES = {
-    "tokenizer.json": (439125, "48cea5d44424912a6fd1ea647bf4fe50b55ab8b1e5879c3275f80e339e8fae26"),
-    "onnx/model_quantized.onnx": (24010842, "15b717c382bcb518ba457b93ea6850ede7f4f1cd8937454aa06972366cd19bcc"),
+    "tokenizer.json": (439124, "7dfbf1966ebf99d471c3796e9b457329d2b2182b817e144f1e904b957745c839"),
+    "onnx/model_quantized.onnx": (102868746, "b665f3bba56c3119bc76ba131ebcc544d720a7408cb11581bdf354aaa0198d43"),
 }
 
 

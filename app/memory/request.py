@@ -65,7 +65,7 @@ def parse_requests(value, *, max_queries: int = 2) -> list[dict[str, str]]:
             name = str(item.get("name") or "").strip()
             if 1 <= len(name) <= 40:
                 out.append({"op": "person", "name": name})
-        elif op in ("event", "counter", "context"):
+        elif op in ("event", "counter", "context", "diary"):
             query = _AT_QQ.sub(" ", str(item.get("query") or "")).strip()
             if 1 <= len(query) <= 60:
                 out.append({"op": op, "query": query})
@@ -103,7 +103,7 @@ async def _search(bot, group_id, speaker, before, query, sources, limit, tz):
         now=before,
         direct_request=True,
     )
-    lines = []
+    raw_lines: list[str] = []
     for hit in result.hits[: max(1, limit)]:
         if int(hit.group) not in sources or int(hit.ts) >= int(before):
             continue
@@ -114,11 +114,32 @@ async def _search(bot, group_id, speaker, before, query, sources, limit, tz):
         if not _safe(name, bot.settings.blocked_keyword_list):
             name = "群友"
         where = bot.settings.group_name_map.get(int(hit.group), "另一个群")
-        lines.append(f"· {_day(hit.ts, tz)} · {where} · {name}：{text}")
+        raw_lines.append(f"· {_day(hit.ts, tz)} · {where} · {name}：{text}")
+    # Human-like fallback: if ordinary recall found no raw evidence (or weak
+    # recall), she flips through her diary; diaries also supplement a generic
+    # search only through the same strict relevance/time gate.
+    diary_lines: list[str] = []
+    try:
+        from ..diary import DiaryService
+
+        diary_svc = DiaryService(
+            store=bot.store, router=None, settings=bot.settings, tz=tz
+        )
+        diary_lines = await diary_svc.diary_prompt_lines(
+            q, limit=min(2, max(1, limit)), before_ts=before
+        )
+    except Exception:  # noqa: BLE001 - diary lookup is best-effort
+        diary_lines = []
+    if diary_lines and not raw_lines:
+        lines = ["【日记（翻自己的日记）】"] + diary_lines
+    elif diary_lines:
+        lines = raw_lines + ["【日记摘录（补充参考）】"] + diary_lines
+    else:
+        lines = raw_lines
     # One hop of spreading activation from what was just found, labelled as a
     # lead rather than a raw quote. It costs no model call.
     activate = getattr(bot, "_activation_note", None)
-    if lines and callable(activate) and len(lines) < limit:
+    if raw_lines and callable(activate) and len(lines) < limit:
         seeds = q + " " + " ".join(_evidence_text(h.text) for h in result.hits[:3])
         try:
             graph_group = int(result.hits[0].group) if result.hits else int(group_id)
@@ -133,12 +154,28 @@ async def _search(bot, group_id, speaker, before, query, sources, limit, tz):
     return lines
 
 
+async def _diary(bot, before, query, limit, tz):
+    """Explicit "flip through my diary" recall operation."""
+    try:
+        from ..diary import DiaryService
+
+        svc = DiaryService(store=bot.store, router=None, settings=bot.settings, tz=tz)
+        lines = await svc.diary_prompt_lines(
+            query, limit=min(3, max(1, limit)), before_ts=before, explicit=True
+        )
+        if not lines:
+            return ["· 没有翻到相关的日记。"]
+        return lines
+    except Exception:  # noqa: BLE001
+        return ["· 日记暂时翻不开。"]
+
+
 async def _resolve_person(bot, sources, name, before):
     """(uid, labels) for one visible person, or (None, reason).
 
     All name resolution goes through the shared identity index so a person's
-    current card, account nickname and every historical alias (小明 / 小刚(?)
-    / 小刚 ...) all point to the same QQ.
+    current card, account nickname and every historical alias (阿明 / 阿强(?)
+    / 阿珍 ...) all point to the same QQ.
     """
     idx = await get_identity_index(bot.store)
     allowed = idx.uids_in_groups(sources)
@@ -237,8 +274,31 @@ async def _person(bot, group_id, before, name, sources, limit, tz):
             "salience": row["salience"],
             "last_reinforced_at": row["last_reinforced_at"],
             "last_seen_ts": row["last_seen_ts"],
+            "source_scope": row["source_scope"],
+            "witnessed_by": row["witnessed_by"],
+            "disclosure_scope": row["disclosure_scope"],
+            "confidence": row["confidence"],
+            "group_id": row["origin_group_id"],
         }
         if not fact_visibility(fact, int(group_id or 0)):
+            continue
+        try:
+            from ..social import memory_allowed
+
+            witnessed = json.loads(fact["witnessed_by"] or "[]")
+            if not memory_allowed(
+                {
+                    **fact,
+                    "witnessed_by": witnessed,
+                },
+                requester_id=0,
+                group_id=int(group_id or 0),
+                owner_ids=getattr(bot.settings, "owner_set", set()),
+            ):
+                continue
+        except Exception:  # noqa: BLE001 - fall back to existing visibility gate
+            pass
+        if float(fact["confidence"] or 0.8) < 0.65:
             continue
         if memory_expired(fact, int(before or time.time())):
             continue
@@ -331,7 +391,8 @@ async def _counter(bot, group_id, speaker, before, query, sources, limit, tz):
         try:
             rows = await bot.store.db.execute_fetchall(
                 f"""SELECT id,user_id,statement,status,key_label,visibility,
-                           origin_group_id,allowed_groups,valid_to,last_seen_ts
+                           origin_group_id,allowed_groups,valid_to,last_seen_ts,
+                           source_scope,witnessed_by,disclosure_scope,confidence
                     FROM person_memories
                     WHERE status IN ('uncertain','superseded') AND ({clauses})
                       AND (valid_to=0 OR valid_to>?)
@@ -346,8 +407,27 @@ async def _counter(bot, group_id, speaker, before, query, sources, limit, tz):
                 "scope": "global",
                 "origin_group_id": r["origin_group_id"],
                 "allowed_groups": r["allowed_groups"],
+                "source_scope": r["source_scope"],
+                "witnessed_by": r["witnessed_by"],
+                "disclosure_scope": r["disclosure_scope"],
+                "confidence": r["confidence"],
+                "group_id": r["origin_group_id"],
             }
             if not fact_visibility(fact, int(group_id or 0)):
+                continue
+            try:
+                from ..social import memory_allowed
+
+                if not memory_allowed(
+                    {**fact, "witnessed_by": json.loads(fact["witnessed_by"] or "[]")},
+                    requester_id=int(speaker or 0),
+                    group_id=int(group_id or 0),
+                    owner_ids=getattr(bot.settings, "owner_set", set()),
+                ):
+                    continue
+            except Exception:  # noqa: BLE001
+                pass
+            if float(fact["confidence"] or 0.8) < 0.65:
                 continue
             text = _evidence_text(str(r["statement"] or ""))
             if not _safe(text, bot.settings.blocked_keyword_list):
@@ -634,6 +714,8 @@ async def execute_requests(
                 tz,
                 subject_qq=int(target_uid) if target_uid else int(speaker),
             )
+        elif request["op"] == "diary":
+            found = await _diary(bot, before, request["query"], remaining, tz)
         else:
             found = await _events(
                 bot,
@@ -664,7 +746,7 @@ async def execute_requests(
 
 
 def _private_terms(text: str) -> list[str]:
-    """Words worth looking up in a private message ("示例词 示例老师 教信奥的")."""
+    """Words worth looking up in a private message ("滑稽 滑老师 教信奥的")."""
     parts = re.split(r"[\s,，。.!！?？、；;：:()（）\[\]【】\"'“”]+", text or "")
     out = []
     for part in parts:

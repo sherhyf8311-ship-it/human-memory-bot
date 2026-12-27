@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -67,17 +68,6 @@ CREATE TABLE IF NOT EXISTS group_llm_usage (
     PRIMARY KEY (group_id, day)
 );
 
--- 群内「撅人」互动记录（纯娱乐，不经过模型）。
-CREATE TABLE IF NOT EXISTS prank_events (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    group_id INTEGER NOT NULL,
-    actor_id INTEGER NOT NULL,
-    target_id INTEGER NOT NULL,
-    day TEXT NOT NULL,
-    ts INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS ix_prank_events_group_day
-    ON prank_events(group_id, day, target_id);
 
 CREATE TABLE IF NOT EXISTS optouts (
     group_id INTEGER NOT NULL,
@@ -91,38 +81,8 @@ CREATE TABLE IF NOT EXISTS meta (
     value TEXT NOT NULL
 );
 
--- 每群一局进行中的文字游戏（猜数字/24点/五子棋）。
-CREATE TABLE IF NOT EXISTS games (
-    group_id INTEGER PRIMARY KEY,
-    kind TEXT NOT NULL,
-    state TEXT NOT NULL,
-    updated_at INTEGER NOT NULL
-);
 
--- 群内游戏战绩，只用来做小排行榜。
-CREATE TABLE IF NOT EXISTS game_scores (
-    group_id INTEGER NOT NULL,
-    user_id INTEGER NOT NULL,
-    game TEXT NOT NULL,
-    wins INTEGER NOT NULL DEFAULT 0,
-    played INTEGER NOT NULL DEFAULT 0,
-    last_won INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (group_id, user_id, game)
-);
 
-CREATE TABLE IF NOT EXISTS stickers (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    filename TEXT NOT NULL,
-    name TEXT NOT NULL DEFAULT '',
-    tags TEXT NOT NULL DEFAULT '[]',
-    triggers TEXT NOT NULL DEFAULT '[]',
-    content_type TEXT NOT NULL DEFAULT '',
-    size INTEGER NOT NULL DEFAULT 0,
-    source_user INTEGER NOT NULL DEFAULT 0,
-    use_count INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL,
-    last_used_ts INTEGER NOT NULL DEFAULT 0
-);
 
 CREATE TABLE IF NOT EXISTS member_names (
     group_id INTEGER NOT NULL,
@@ -199,26 +159,9 @@ CREATE TABLE IF NOT EXISTS entity_mentions (
     UNIQUE (group_id, user_id, entity_id, ts, message_id)
 );
 
--- 入群申请：QQ 推来的申请留一份（seq 是这条申请在 QQ 那边的编号，flag 是
--- 审批时要交回去的凭证；同一条申请从事件和 QQ 列表各来一次也只算一条），
--- 处理过或已被别人处理的会标上状态。
-CREATE TABLE IF NOT EXISTS join_requests (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    group_id INTEGER NOT NULL,
-    seq INTEGER NOT NULL,
-    user_id INTEGER NOT NULL,
-    flag TEXT NOT NULL DEFAULT '',
-    nickname TEXT NOT NULL DEFAULT '',
-    comment TEXT NOT NULL DEFAULT '',
-    invitor_id INTEGER NOT NULL DEFAULT 0,
-    doubt INTEGER,
-    ts INTEGER NOT NULL,
-    status TEXT NOT NULL DEFAULT 'pending'
-);
-CREATE UNIQUE INDEX IF NOT EXISTS ux_join_requests
-    ON join_requests(group_id, seq);
 CREATE INDEX IF NOT EXISTS ix_messages_user
     ON messages(user_id);
+
 """
 
 
@@ -317,18 +260,6 @@ def merge_group_profiles(rows: Any) -> list[dict[str, Any]]:
 
 
 @dataclass
-class StickerRow:
-    id: int
-    filename: str
-    name: str
-    tags: list[str]
-    triggers: list[str]
-    content_type: str
-    size: int
-    source_user: int
-    use_count: int
-    created_at: int
-    last_used_ts: int
 
 
 class Store:
@@ -368,39 +299,6 @@ class Store:
                 source_id INTEGER PRIMARY KEY, group_id INTEGER NOT NULL,
                 user_id INTEGER NOT NULL, offered INTEGER NOT NULL
             );
-            CREATE TABLE IF NOT EXISTS private_contacts (
-                user_id INTEGER PRIMARY KEY,
-                nickname TEXT NOT NULL DEFAULT '',
-                remark TEXT NOT NULL DEFAULT '',
-                source TEXT NOT NULL DEFAULT '',
-                added_ts INTEGER NOT NULL DEFAULT 0
-            );
-            CREATE TABLE IF NOT EXISTS private_blacklist (
-                user_id INTEGER PRIMARY KEY,
-                nickname TEXT NOT NULL DEFAULT '',
-                reason TEXT NOT NULL DEFAULT '',
-                source TEXT NOT NULL DEFAULT '',
-                ts INTEGER NOT NULL DEFAULT 0
-            );
-            CREATE TABLE IF NOT EXISTS voice_prefs (
-                user_id INTEGER PRIMARY KEY,
-                mode TEXT NOT NULL,
-                ts INTEGER NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS private_messages (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL,
-                is_bot INTEGER NOT NULL,
-                content TEXT NOT NULL,
-                ts INTEGER NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS private_modes (
-                user_id INTEGER PRIMARY KEY,
-                mode TEXT NOT NULL DEFAULT 'normal',
-                ts INTEGER NOT NULL DEFAULT 0
-            );
-            CREATE INDEX IF NOT EXISTS ix_private_messages_user
-                ON private_messages(user_id, ts);
             CREATE INDEX IF NOT EXISTS ix_episodes_source ON episodes(source_id);
             CREATE TRIGGER IF NOT EXISTS expire_old_impression AFTER UPDATE OF facts ON profiles
             WHEN OLD.facts IS NOT NEW.facts BEGIN
@@ -412,13 +310,96 @@ class Store:
                 DELETE FROM memory_processed WHERE message_id=old.id;
                 DELETE FROM followup_offers WHERE source_id=old.id;
             END;
+            CREATE TABLE IF NOT EXISTS social_candidates (
+                id TEXT PRIMARY KEY,
+                group_id TEXT NOT NULL,
+                state TEXT NOT NULL,
+                target TEXT NOT NULL,
+                topic TEXT,
+                created_at INTEGER NOT NULL,
+                due_at INTEGER NOT NULL,
+                action TEXT NOT NULL,
+                payload TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS sc_due
+                ON social_candidates(state, due_at, group_id);
+            CREATE TABLE IF NOT EXISTS interaction_state (
+                group_id TEXT PRIMARY KEY,
+                engagement REAL NOT NULL,
+                tension REAL NOT NULL,
+                energy REAL NOT NULL,
+                unfinished TEXT NOT NULL,
+                pending_repairs TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS self_stance (
+                id TEXT PRIMARY KEY,
+                topic TEXT NOT NULL,
+                claim TEXT NOT NULL,
+                polarity INTEGER NOT NULL,
+                confidence REAL NOT NULL,
+                source_message_id TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS ss_topic ON self_stance(topic, updated_at);
+            CREATE TABLE IF NOT EXISTS repairs (
+                id TEXT PRIMARY KEY,
+                claim_id TEXT NOT NULL,
+                correction TEXT NOT NULL,
+                corrector_id TEXT NOT NULL,
+                status TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS action_feedback (
+                group_id TEXT NOT NULL,
+                action TEXT NOT NULL,
+                n INTEGER NOT NULL,
+                y INTEGER NOT NULL,
+                b REAL NOT NULL,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY (group_id, action)
+            );
+            CREATE TABLE IF NOT EXISTS feedback_events (
+                message_id TEXT PRIMARY KEY,
+                group_id TEXT NOT NULL,
+                action TEXT NOT NULL,
+                reply INTEGER NOT NULL,
+                ignored INTEGER NOT NULL,
+                corrected INTEGER NOT NULL,
+                negative INTEGER NOT NULL,
+                emoji INTEGER NOT NULL,
+                observed_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS diaries (
+                date TEXT PRIMARY KEY,
+                title TEXT NOT NULL DEFAULT '',
+                content TEXT NOT NULL,
+                mood TEXT NOT NULL DEFAULT '',
+                associations TEXT NOT NULL DEFAULT '[]',
+                model TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
         """
         )
         await self._migrate_profiles_to_global()
         await self._migrate_profile_aliases()
         await self._migrate_profile_watermarks()
         await self._migrate_human_v2()
+        await self._migrate_social()
+        await self._migrate_diary()
         await self._db.commit()
+
+    async def _migrate_social(self) -> None:
+        if await self.meta_get("social_schema") != "1":
+            await self.meta_set("social_schema", "1")
+
+    async def _migrate_diary(self) -> None:
+        # Diaries are a written record and do not decay/forget; only privacy
+        # rules (optout/forget-me redaction) touch them.
+        if await self.meta_get("diary_schema") != "1":
+            await self.meta_set("diary_schema", "1")
+
 
     async def close(self) -> None:
         if self._db is not None:
@@ -478,7 +459,7 @@ class Store:
 
     async def _migrate_profile_aliases(self) -> None:
         """v3: remember every display name a person uses, so group cards do
-        not break name recall (the 小蓝 case: card in one group, "." in
+        not break name recall (e.g. a card in one group, a nickname in another,
         another)."""
         if await self.meta_get("profile_schema") in ("3", "4"):
             return
@@ -534,11 +515,25 @@ class Store:
                 ("last_reinforced_at", "INTEGER NOT NULL DEFAULT 0"),
                 ("salience", "REAL NOT NULL DEFAULT 0.5"),
                 ("decay_class", "TEXT NOT NULL DEFAULT 'stable'"),
+                ("source_scope", "TEXT NOT NULL DEFAULT ''"),
+                ("witnessed_by", "TEXT NOT NULL DEFAULT '[]'"),
+                ("disclosure_scope", "TEXT NOT NULL DEFAULT ''"),
+                ("confidence", "REAL NOT NULL DEFAULT 0.0"),
             ],
         )
         await add_columns(
             "memory_review_queue",
             [("attempts", "INTEGER NOT NULL DEFAULT 0")],
+        )
+        # Shared-knowledge fields (spec §6): backfill legacy rows from visibility.
+        await self.db.execute(
+            "UPDATE person_memories SET "
+            "source_scope=CASE WHEN visibility='group' THEN 'group' ELSE 'public' END, "
+            "disclosure_scope=CASE WHEN visibility='group' THEN 'group' ELSE 'public' END "
+            "WHERE source_scope='' OR source_scope IS NULL"
+        )
+        await self.db.execute(
+            "UPDATE person_memories SET confidence=0.8 WHERE confidence<=0 OR confidence IS NULL"
         )
         if await self.meta_get("memory_schema") == "2":
             await self.db.commit()
@@ -1960,84 +1955,10 @@ class Store:
         )
         await self.db.commit()
 
-    # ---------- text games ----------
-    async def load_game(self, group_id: int) -> dict[str, object] | None:
-        rows = await self.db.execute_fetchall(
-            "SELECT kind,state,updated_at FROM games WHERE group_id=?",
-            (int(group_id),),
-        )
-        if not rows:
-            return None
-        try:
-            state = json.loads(rows[0]["state"] or "{}")
-        except (TypeError, ValueError):
-            state = {}
-        if not isinstance(state, dict):
-            state = {}
-        return {
-            "kind": str(rows[0]["kind"] or ""),
-            "state": state,
-            "updated_at": int(rows[0]["updated_at"] or 0),
-        }
 
-    async def save_game(
-        self, group_id: int, kind: str, state: dict[str, object], ts: int
-    ) -> None:
-        await self.db.execute(
-            """INSERT INTO games (group_id,kind,state,updated_at) VALUES (?,?,?,?)
-               ON CONFLICT(group_id) DO UPDATE SET
-                 kind=excluded.kind,state=excluded.state,updated_at=excluded.updated_at""",
-            (
-                int(group_id),
-                str(kind)[:16],
-                json.dumps(state, ensure_ascii=False),
-                int(ts),
-            ),
-        )
-        await self.db.commit()
 
-    async def clear_game(self, group_id: int) -> None:
-        await self.db.execute("DELETE FROM games WHERE group_id=?", (int(group_id),))
-        await self.db.commit()
 
-    async def add_game_score(
-        self, group_id: int, user_id: int, game: str, *, won: bool, ts: int
-    ) -> None:
-        await self.db.execute(
-            """INSERT INTO game_scores (group_id,user_id,game,wins,played,last_won)
-               VALUES (?,?,?,?,?,?)
-               ON CONFLICT(group_id,user_id,game) DO UPDATE SET
-                 wins=game_scores.wins+excluded.wins,
-                 played=game_scores.played+excluded.played,
-                 last_won=MAX(game_scores.last_won,excluded.last_won)""",
-            (
-                int(group_id),
-                int(user_id),
-                str(game)[:16],
-                1 if won else 0,
-                1,
-                int(ts) if won else 0,
-            ),
-        )
-        await self.db.commit()
 
-    async def game_leaderboard(
-        self, group_id: int, game: str, limit: int = 5
-    ) -> list[dict[str, object]]:
-        rows = await self.db.execute_fetchall(
-            """SELECT user_id,wins,played FROM game_scores
-               WHERE group_id=? AND game=? AND wins>0
-               ORDER BY wins DESC,last_won DESC LIMIT ?""",
-            (int(group_id), str(game)[:16], max(1, int(limit))),
-        )
-        return [
-            {
-                "user_id": int(row["user_id"]),
-                "wins": int(row["wins"]),
-                "played": int(row["played"]),
-            }
-            for row in rows
-        ]
 
     # ---------- opt-out ----------
 
@@ -2064,253 +1985,111 @@ class Store:
 
     # ---------- private chat ----------
 
-    async def allow_private(
-        self,
-        user_id: int,
-        *,
-        nickname: str = "",
-        remark: str = "",
-        source: str = "",
-    ) -> None:
-        await self.db.execute(
-            """INSERT INTO private_contacts(user_id,nickname,remark,source,added_ts)
-            VALUES (?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET
-            nickname=excluded.nickname,remark=excluded.remark,
-            source=excluded.source,added_ts=excluded.added_ts""",
-            (int(user_id), nickname[:40], remark[:40], source[:30], int(time.time())),
-        )
-        await self.db.commit()
 
-    async def is_private_allowed(self, user_id: int) -> bool:
-        rows = await self.db.execute_fetchall(
-            "SELECT 1 FROM private_contacts WHERE user_id=?", (int(user_id),)
-        )
-        return bool(rows)
 
-    async def block_private(
-        self,
-        user_id: int,
-        *,
-        nickname: str = "",
-        reason: str = "",
-        source: str = "",
-    ) -> None:
-        """Blacklist a private contact and drop them from the whitelist."""
-        await self.db.execute(
-            """INSERT INTO private_blacklist(user_id,nickname,reason,source,ts)
-            VALUES (?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET
-            nickname=excluded.nickname, reason=excluded.reason,
-            source=excluded.source, ts=excluded.ts""",
-            (
-                int(user_id),
-                nickname[:40],
-                reason[:80],
-                source[:30],
-                int(time.time()),
-            ),
-        )
-        await self.db.execute(
-            "DELETE FROM private_contacts WHERE user_id=?", (int(user_id),)
-        )
-        await self.db.commit()
 
-    async def is_private_blocked(self, user_id: int) -> bool:
-        rows = await self.db.execute_fetchall(
-            "SELECT 1 FROM private_blacklist WHERE user_id=?", (int(user_id),)
-        )
-        return bool(rows)
 
-    async def unblock_private(self, user_id: int) -> None:
-        await self.db.execute(
-            "DELETE FROM private_blacklist WHERE user_id=?", (int(user_id),)
-        )
-        await self.db.commit()
 
-    async def private_blacklist(self, limit: int = 200) -> list[dict[str, Any]]:
-        rows = await self.db.execute_fetchall(
-            "SELECT * FROM private_blacklist ORDER BY ts DESC LIMIT ?",
-            (max(1, int(limit)),),
-        )
-        return [dict(row) for row in rows]
 
-    async def set_voice_pref(self, user_id: int, mode: str) -> None:
-        """Remember how this person wants her voice: 'text' (cannot/will not
-        listen) or 'voice' (asked for it). Explicit signals flip it both ways."""
-        await self.db.execute(
-            """INSERT INTO voice_prefs(user_id, mode, ts) VALUES (?,?,?)
-            ON CONFLICT(user_id) DO UPDATE SET mode=excluded.mode, ts=excluded.ts""",
-            (int(user_id), "text" if mode == "text" else "voice", int(time.time())),
-        )
-        await self.db.commit()
 
-    async def voice_pref(self, user_id: int) -> str:
-        """The stored preference, '' when none."""
-        rows = await self.db.execute_fetchall(
-            "SELECT mode FROM voice_prefs WHERE user_id=?", (int(user_id),)
-        )
-        return str(rows[0][0]) if rows else ""
 
-    async def private_contacts(self, limit: int = 200) -> list[dict[str, Any]]:
-        rows = await self.db.execute_fetchall(
-            "SELECT * FROM private_contacts ORDER BY added_ts DESC LIMIT ?",
-            (max(1, int(limit)),),
-        )
-        return [dict(row) for row in rows]
 
-    async def add_private_message(
-        self, user_id: int, is_bot: bool, content: str, ts: int | None = None
-    ) -> None:
-        await self.db.execute(
-            "INSERT INTO private_messages(user_id,is_bot,content,ts) VALUES (?,?,?,?)",
-            (
-                int(user_id),
-                1 if is_bot else 0,
-                str(content)[:1000],
-                int(ts or time.time()),
-            ),
-        )
-        await self.db.commit()
 
-    async def private_history(self, user_id: int, limit: int = 20) -> list[dict]:
-        rows = await self.db.execute_fetchall(
-            "SELECT is_bot,content,ts FROM private_messages WHERE user_id=? "
-            "ORDER BY ts DESC,id DESC LIMIT ?",
-            (int(user_id), max(1, int(limit))),
-        )
-        return [dict(row) for row in reversed(rows)]
 
-    async def private_conversation_messages(
-        self, user_id: int, limit: int = 100
-    ) -> list[dict[str, Any]]:
-        rows = await self.db.execute_fetchall(
-            "SELECT id,user_id,is_bot,content,ts FROM private_messages "
-            "WHERE user_id=? ORDER BY id DESC LIMIT ?",
-            (int(user_id), max(1, min(300, int(limit)))),
-        )
-        return [dict(row) for row in reversed(rows)]
 
-    async def private_mode(self, user_id: int) -> str:
-        """Per-contact private reply mode: normal / strict / silent."""
-        rows = await self.db.execute_fetchall(
-            "SELECT mode FROM private_modes WHERE user_id=?", (int(user_id),)
-        )
-        mode = str(rows[0]["mode"]) if rows else "normal"
-        return mode if mode in ("normal", "strict", "silent") else "normal"
 
-    async def set_private_mode(self, user_id: int, mode: str) -> None:
-        value = str(mode or "").strip().lower()
-        if value not in ("normal", "strict", "silent"):
-            raise ValueError("mode must be normal, strict or silent")
-        if value == "normal":
-            await self.db.execute(
-                "DELETE FROM private_modes WHERE user_id=?", (int(user_id),)
-            )
-        else:
-            await self.db.execute(
-                """INSERT INTO private_modes(user_id,mode,ts) VALUES (?,?,?)
-                ON CONFLICT(user_id) DO UPDATE SET
-                mode=excluded.mode, ts=excluded.ts""",
-                (int(user_id), value, int(time.time())),
-            )
-        await self.db.commit()
 
-    async def private_conversations(self, limit: int = 200) -> list[dict[str, Any]]:
-        """One row per known private peer: contact/blacklist/message history."""
-        contacts = {
-            int(row["user_id"]): row for row in await self.private_contacts(limit)
-        }
-        blacklist = {
-            int(row["user_id"]): row for row in await self.private_blacklist(limit)
-        }
-        mode_rows = await self.db.execute_fetchall(
-            "SELECT user_id, mode FROM private_modes"
-        )
-        modes = {
-            int(row["user_id"]): str(row["mode"]) for row in mode_rows
-        }
-        stats_rows = await self.db.execute_fetchall(
-            "SELECT user_id, COUNT(*) AS c, MAX(ts) AS last_ts, MAX(id) AS last_id "
-            "FROM private_messages GROUP BY user_id"
-        )
-        stats = {int(row["user_id"]): row for row in stats_rows}
-        last_messages: dict[int, dict[str, Any]] = {}
-        last_ids = [int(row["last_id"]) for row in stats.values() if row["last_id"]]
-        if last_ids:
-            marks = ",".join("?" for _ in last_ids)
+
+
+
+
+    async def redact_diaries_for_user(self, user_id: int) -> int:
+        """Forget-me in the diary: replace this person's names with 某人.
+
+        Diaries are prose, not per-user rows, so hard-deleting every day the
+        user appeared would erase other people's memories. Redaction mirrors
+        the old-memory rule: the person is gone, the rest of the day stays.
+        """
+        names: set[str] = set()
+        try:
             rows = await self.db.execute_fetchall(
-                f"SELECT id,user_id,is_bot,content,ts FROM private_messages "
-                f"WHERE id IN ({marks})",
-                last_ids,
+                "SELECT nickname,aliases FROM profiles WHERE user_id=?", (int(user_id),)
             )
             for row in rows:
-                last_messages[int(row["user_id"])] = dict(row)
-        result: list[dict[str, Any]] = []
-        for uid in set(contacts) | set(blacklist) | set(stats) | set(modes):
-            contact = contacts.get(uid)
-            blocked = blacklist.get(uid)
-            stat = stats.get(uid)
-            last = last_messages.get(uid) or {}
-            nickname = (
-                (contact["nickname"] if contact else "")
-                or (blocked["nickname"] if blocked else "")
-                or ""
+                if row["nickname"]:
+                    names.add(str(row["nickname"]))
+                try:
+                    loaded = json.loads(row["aliases"] or "[]")
+                except (TypeError, ValueError):
+                    loaded = []
+                for alias in loaded if isinstance(loaded, list) else []:
+                    if isinstance(alias, str) and alias.strip():
+                        names.add(alias.strip())
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            rows = await self.db.execute_fetchall(
+                "SELECT qq_nickname,card,names FROM member_names WHERE user_id=?",
+                (int(user_id),),
             )
-            remark = (
-                (contact["remark"] if contact else "")
-                or (blocked["reason"] if blocked else "")
-                or ""
+            for row in rows:
+                for value in (row["qq_nickname"], row["card"]):
+                    if value and str(value).strip():
+                        names.add(str(value).strip())
+                try:
+                    loaded = json.loads(row["names"] or "[]")
+                except (TypeError, ValueError):
+                    loaded = []
+                for alias in loaded if isinstance(loaded, list) else []:
+                    if isinstance(alias, str) and alias.strip():
+                        names.add(alias.strip())
+        except Exception:  # noqa: BLE001
+            pass
+        generic = {"群主", "管理员", "管理", "主人", "群友", "某人", "大家", "朋友"}
+        aliases = [
+            name for name in names
+            if len(name) >= 2 and name not in generic and not name.isdigit()
+        ]
+        if not aliases:
+            return 0
+        aliases.sort(key=len, reverse=True)
+        try:
+            diaries = await self.db.execute_fetchall(
+                "SELECT date,title,content,associations FROM diaries"
             )
-            result.append(
-                {
-                    "user_id": uid,
-                    "nickname": nickname,
-                    "remark": remark,
-                    "source": (
-                        (contact["source"] if contact else "")
-                        or (blocked["source"] if blocked else "")
-                        or ""
-                    ),
-                    "allowed": contact is not None,
-                    "blocked": blocked is not None,
-                    "blocked_reason": blocked["reason"] if blocked else "",
-                    "mode": modes.get(uid, "normal"),
-                    "messages": int(stat["c"]) if stat else 0,
-                    "last_ts": int(
-                        (stat["last_ts"] if stat else 0)
-                        or (contact["added_ts"] if contact else 0)
-                        or (blocked["ts"] if blocked else 0)
-                        or 0
-                    ),
-                    "last_content": str(last.get("content") or ""),
-                    "last_is_bot": bool(last.get("is_bot")) if last else False,
-                    "added_ts": int(
-                        (contact["added_ts"] if contact else 0)
-                        or (blocked["ts"] if blocked else 0)
-                        or 0
-                    ),
-                }
+        except Exception:  # noqa: BLE001
+            return 0
+
+        def scrub(text: str) -> str:
+            out = str(text or "")
+            for alias in aliases:
+                if alias.isascii():
+                    out = re.sub(re.escape(alias), "某人", out, flags=re.I)
+                else:
+                    out = out.replace(alias, "某人")
+            return out
+
+        changed = 0
+        now = int(time.time())
+        for row in diaries:
+            before = (row["title"], row["content"], row["associations"])
+            after = (
+                scrub(row["title"]),
+                scrub(row["content"]),
+                scrub(row["associations"]),
             )
-        result.sort(key=lambda item: (-item["last_ts"], item["user_id"]))
-        result = result[: max(1, int(limit))]
-        if result:
-            ids = [int(item["user_id"]) for item in result]
-            marks = ",".join("?" for _ in ids)
-            name_rows = await self.db.execute_fetchall(
-                f"SELECT user_id, nickname FROM profiles WHERE user_id IN ({marks})",
-                ids,
-            )
-            profile_names = {
-                int(row["user_id"]): str(row["nickname"] or "")
-                for row in name_rows
-            }
-            for item in result:
-                if not item.get("nickname"):
-                    item["nickname"] = profile_names.get(int(item["user_id"]), "")
-        return result
+            if after != before:
+                await self.db.execute(
+                    "UPDATE diaries SET title=?,content=?,associations=?,updated_at=? WHERE date=?",
+                    (*after, now, row["date"]),
+                )
+                changed += 1
+        return changed
 
     async def delete_user_data(self, group_id: int, user_id: int) -> None:
         # Remove global derivatives as well as the local raw history. A later
         # re-opt-in must not resurrect the former graph or semantic cache.
+        await self.redact_diaries_for_user(user_id)
         await self.db.execute(
             "DELETE FROM memory_vectors WHERE doc_id IN (SELECT id FROM messages WHERE user_id=?)",
             (user_id,),
@@ -2332,16 +2111,6 @@ class Store:
             "INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)",
             (f"forgotten_before:{user_id}", str(int(time.time()))),
         )
-        for table in ("private_messages", "private_contacts", "private_blacklist"):
-            await self.db.execute(f"DELETE FROM {table} WHERE user_id=?", (user_id,))
-        tables = await self.db.execute_fetchall(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='management_receipts'"
-        )
-        if tables:
-            await self.db.execute(
-                "DELETE FROM management_receipts WHERE requester=? OR json_extract(action,'$.qq')=?",
-                (user_id, user_id),
-            )
         await self.db.execute("UPDATE memory_vector_epoch SET epoch=epoch+1 WHERE id=1")
         # Purge every derived memory structure for this person: a forget-me
         # must erase conclusions, not merely lower their weight.
@@ -2405,79 +2174,12 @@ class Store:
         )
         await self.db.commit()
 
-    # ---------- stickers ----------
+    
 
-    async def list_stickers(self) -> list[StickerRow]:
-        rows = await self.db.execute_fetchall("SELECT * FROM stickers ORDER BY id")
-        return [self._to_sticker(row) for row in rows]
 
-    async def get_sticker(self, sticker_id: int) -> StickerRow | None:
-        rows = await self.db.execute_fetchall(
-            "SELECT * FROM stickers WHERE id = ? LIMIT 1", (sticker_id,)
-        )
-        return self._to_sticker(rows[0]) if rows else None
 
-    async def add_sticker(
-        self,
-        *,
-        sticker_id: int,
-        filename: str,
-        name: str,
-        tags: list[str],
-        triggers: list[str],
-        content_type: str,
-        size: int,
-        source_user: int,
-    ) -> StickerRow:
-        await self.db.execute(
-            """
-            INSERT INTO stickers
-                (id, filename, name, tags, triggers, content_type, size,
-                 source_user, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                int(sticker_id),
-                filename,
-                name[:40],
-                json.dumps(tags, ensure_ascii=False),
-                json.dumps(triggers, ensure_ascii=False),
-                content_type,
-                int(size),
-                int(source_user),
-                int(time.time()),
-            ),
-        )
-        await self.db.commit()
-        row = await self.get_sticker(sticker_id)
-        assert row is not None
-        return row
 
-    async def delete_sticker(self, sticker_id: int) -> StickerRow | None:
-        row = await self.get_sticker(sticker_id)
-        if row is None:
-            return None
-        await self.db.execute("DELETE FROM stickers WHERE id = ?", (sticker_id,))
-        await self.db.commit()
-        return row
 
-    async def delete_all_stickers(self) -> list[StickerRow]:
-        rows = await self.list_stickers()
-        if rows:
-            await self.db.execute("DELETE FROM stickers")
-            await self.db.commit()
-        return rows
-
-    async def mark_sticker_used(self, sticker_id: int, ts: int) -> None:
-        await self.db.execute(
-            """
-            UPDATE stickers
-            SET use_count = use_count + 1, last_used_ts = ?
-            WHERE id = ?
-            """,
-            (int(ts), int(sticker_id)),
-        )
-        await self.db.commit()
 
     # ---------- maintenance ----------
 
@@ -2491,14 +2193,12 @@ class Store:
         profiles = await self.db.execute_fetchall("SELECT COUNT(*) AS c FROM profiles")
         notes = await self.db.execute_fetchall("SELECT COUNT(*) AS c FROM group_notes")
         optouts = await self.db.execute_fetchall("SELECT COUNT(*) AS c FROM optouts")
-        stickers = await self.db.execute_fetchall("SELECT COUNT(*) AS c FROM stickers")
         last = await self.db.execute_fetchall("SELECT MAX(ts) AS ts FROM messages")
         return {
             "messages": int(messages[0]["c"]),
             "profiles": int(profiles[0]["c"]),
             "group_notes": int(notes[0]["c"]),
             "optouts": int(optouts[0]["c"]),
-            "stickers": int(stickers[0]["c"]),
             "last_message_ts": int(last[0]["ts"] or 0),
         }
 
@@ -2515,58 +2215,9 @@ class Store:
             for row in rows
         }
 
-    async def add_prank_event(
-        self, group_id: int, actor_id: int, target_id: int, day: str, ts: int
-    ) -> None:
-        await self.db.execute(
-            "INSERT INTO prank_events(group_id,actor_id,target_id,day,ts) "
-            "VALUES (?,?,?,?,?)",
-            (int(group_id), int(actor_id), int(target_id), str(day), int(ts)),
-        )
-        await self.db.commit()
 
-    async def prank_target_stats(
-        self, group_id: int, target_id: int, day: str
-    ) -> dict[str, int]:
-        rows = await self.db.execute_fetchall(
-            """SELECT
-                   SUM(CASE WHEN day=? THEN 1 ELSE 0 END) AS today,
-                   COUNT(*) AS total
-               FROM prank_events WHERE group_id=? AND target_id=?""",
-            (str(day), int(group_id), int(target_id)),
-        )
-        row = rows[0] if rows else None
-        return {
-            "today": int(row["today"] or 0) if row else 0,
-            "total": int(row["total"] or 0) if row else 0,
-        }
 
-    async def prank_actor_stats(
-        self, group_id: int, actor_id: int, day: str
-    ) -> dict[str, int]:
-        rows = await self.db.execute_fetchall(
-            """SELECT
-                   SUM(CASE WHEN day=? THEN 1 ELSE 0 END) AS today,
-                   COUNT(*) AS total
-               FROM prank_events WHERE group_id=? AND actor_id=?""",
-            (str(day), int(group_id), int(actor_id)),
-        )
-        row = rows[0] if rows else None
-        return {
-            "today": int(row["today"] or 0) if row else 0,
-            "total": int(row["total"] or 0) if row else 0,
-        }
 
-    async def prank_ranking(
-        self, group_id: int, day: str, *, limit: int = 5
-    ) -> list[tuple[int, int]]:
-        rows = await self.db.execute_fetchall(
-            """SELECT target_id, COUNT(*) AS c FROM prank_events
-               WHERE group_id=? AND day=?
-               GROUP BY target_id ORDER BY c DESC, target_id ASC LIMIT ?""",
-            (int(group_id), str(day), max(1, int(limit))),
-        )
-        return [(int(r["target_id"]), int(r["c"])) for r in rows]
 
     async def record_group_llm_usage(
         self,
@@ -2742,9 +2393,6 @@ class Store:
         note_rows = await self.db.execute_fetchall(
             "SELECT COUNT(*) AS c FROM group_notes"
         )
-        private_rows = await self.db.execute_fetchall(
-            "SELECT COUNT(*) AS c FROM private_messages"
-        )
         groups = [
             {
                 "group_id": int(row["group_id"]),
@@ -2762,7 +2410,6 @@ class Store:
             "episodes": episode_count,
             "scenes": new_scenes,
             "group_notes": int(note_rows[0]["c"] if note_rows else 0),
-            "private_messages": int(private_rows[0]["c"] if private_rows else 0),
             "last_profile_update_ts": last_profile_update,
             "last_extracted_ts": last_extracted,
             "groups": groups,
@@ -2997,132 +2644,12 @@ class Store:
         )
         await self.db.commit()
 
-    async def add_join_request(
-        self,
-        group_id: int,
-        seq: int,
-        user_id: int,
-        *,
-        flag: str = "",
-        nickname: str = "",
-        comment: str = "",
-        invitor_id: int = 0,
-        doubt: bool | None = None,
-        ts: int | None = None,
-    ) -> None:
-        """Keep a join request as pending. The same request arriving twice
-        (QQ's event, then QQ's own list) only fills in what was missing."""
-        await self.db.execute(
-            """
-            INSERT INTO join_requests
-                (group_id, seq, user_id, flag, nickname, comment, invitor_id, doubt, ts)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(group_id, seq) DO UPDATE SET
-                flag = CASE WHEN excluded.flag <> ''
-                            THEN excluded.flag ELSE join_requests.flag END,
-                nickname = CASE WHEN excluded.nickname <> ''
-                                THEN excluded.nickname ELSE join_requests.nickname END,
-                comment = CASE WHEN excluded.comment <> ''
-                               THEN excluded.comment ELSE join_requests.comment END,
-                invitor_id = CASE WHEN excluded.invitor_id <> 0
-                                  THEN excluded.invitor_id ELSE join_requests.invitor_id END,
-                doubt = COALESCE(excluded.doubt, join_requests.doubt)
-            """,
-            (
-                int(group_id),
-                int(seq),
-                int(user_id),
-                str(flag or ""),
-                str(nickname or "")[:60],
-                str(comment or "")[:200],
-                int(invitor_id or 0),
-                None if doubt is None else int(bool(doubt)),
-                int(ts or time.time()),
-            ),
-        )
-        await self.db.commit()
 
-    @staticmethod
-    def _join_request(row: aiosqlite.Row) -> dict[str, Any]:
-        seq = int(row["seq"])
-        return {
-            "seq": seq,
-            "user_id": int(row["user_id"]),
-            # The full flag from QQ's event; else QQ's own number for the
-            # request, which set_group_add_request resolves just the same.
-            "flag": str(row["flag"]) or str(seq),
-            "nickname": str(row["nickname"]),
-            "comment": str(row["comment"]),
-            "invitor_id": int(row["invitor_id"]),
-            # None (QQ's list does not say), True or False.
-            "doubt": None if row["doubt"] is None else bool(row["doubt"]),
-            "ts": int(row["ts"]),
-        }
 
-    async def pending_join_request(
-        self, group_id: int, user_id: int
-    ) -> dict[str, Any] | None:
-        """The newest join request of this person still waiting, or None."""
-        rows = await self.db.execute_fetchall(
-            """
-            SELECT seq, user_id, flag, nickname, comment, invitor_id, doubt, ts
-            FROM join_requests
-            WHERE group_id=? AND user_id=? AND status='pending'
-            ORDER BY ts DESC, id DESC LIMIT 1
-            """,
-            (int(group_id), int(user_id)),
-        )
-        return self._join_request(rows[0]) if rows else None
 
-    async def pending_join_requests(self, group_id: int) -> list[dict[str, Any]]:
-        """Everyone still waiting at this group's door, newest first."""
-        rows = await self.db.execute_fetchall(
-            """
-            SELECT seq, user_id, flag, nickname, comment, invitor_id, doubt, ts
-            FROM join_requests
-            WHERE group_id=? AND status='pending'
-            ORDER BY ts DESC, id DESC
-            """,
-            (int(group_id),),
-        )
-        latest: dict[int, dict[str, Any]] = {}
-        for row in rows:
-            latest.setdefault(int(row["user_id"]), self._join_request(row))
-        return list(latest.values())
 
-    async def pending_join_seqs(
-        self, group_id: int | None = None
-    ) -> list[tuple[int, int, int]]:
-        """(group_id, seq, ts) of every request still kept as waiting."""
-        query = "SELECT group_id, seq, ts FROM join_requests WHERE status='pending'"
-        values: tuple[int, ...] = ()
-        if group_id is not None:
-            query += " AND group_id=?"
-            values = (int(group_id),)
-        rows = await self.db.execute_fetchall(query, values)
-        return [(int(r["group_id"]), int(r["seq"]), int(r["ts"])) for r in rows]
 
-    async def resolve_join_request(
-        self, group_id: int, user_id: int, status: str
-    ) -> None:
-        """Mark this person's waiting requests here as settled, one way or
-        another: approved, rejected, gone (handled elsewhere) or ignored."""
-        await self.db.execute(
-            """
-            UPDATE join_requests SET status=?
-            WHERE group_id=? AND user_id=? AND status='pending'
-            """,
-            (str(status)[:12], int(group_id), int(user_id)),
-        )
-        await self.db.commit()
 
-    async def resolve_join_seq(self, group_id: int, seq: int, status: str) -> None:
-        """Mark one kept request as settled."""
-        await self.db.execute(
-            "UPDATE join_requests SET status=? WHERE group_id=? AND seq=? AND status='pending'",
-            (str(status)[:12], int(group_id), int(seq)),
-        )
-        await self.db.commit()
 
     async def count_messages_elsewhere(self, group_id: int, user_id: int) -> int:
         """How many messages of this person she has from the other groups."""
@@ -3147,27 +2674,3 @@ class Store:
             is_bot=bool(row["is_bot"]),
         )
 
-    @staticmethod
-    def _to_sticker(row: aiosqlite.Row) -> StickerRow:
-        def _list(value: Any) -> list[str]:
-            try:
-                items = json.loads(value or "[]")
-            except (TypeError, json.JSONDecodeError):
-                items = []
-            if not isinstance(items, list):
-                return []
-            return [str(item).strip() for item in items if str(item).strip()]
-
-        return StickerRow(
-            id=int(row["id"]),
-            filename=str(row["filename"]),
-            name=str(row["name"] or ""),
-            tags=_list(row["tags"]),
-            triggers=_list(row["triggers"]),
-            content_type=str(row["content_type"] or ""),
-            size=int(row["size"] or 0),
-            source_user=int(row["source_user"] or 0),
-            use_count=int(row["use_count"] or 0),
-            created_at=int(row["created_at"] or 0),
-            last_used_ts=int(row["last_used_ts"] or 0),
-        )

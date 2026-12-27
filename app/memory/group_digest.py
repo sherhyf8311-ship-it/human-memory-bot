@@ -23,7 +23,7 @@ def match_group(settings, query: str) -> int | None:
     for item in getattr(settings, "memory_group_aliases", "").split("|"):
         gid, sep, alias = item.partition(":")
         alias = clean(alias)
-        # A one-word alias is the place, not necessarily the group ("示例A的分数").
+        # A one-word alias is the place, not necessarily the group ("示例联盟的分数").
         # Only count it when the sentence itself points at a group.
         if (
             sep

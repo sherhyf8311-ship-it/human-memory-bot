@@ -1700,6 +1700,8 @@ class HumanMemory:
         group_id: int = 0,
         thread_id: int = 0,
     ) -> None:
+        if not getattr(self.settings, "memory_review_enabled", False):
+            return
         try:
             from .review import enqueue_review
 
@@ -1827,7 +1829,7 @@ class HumanMemory:
                         or (new_tier == old_tier and newer)
                     )
                 )
-                or (not single and (is_correction or newer))
+                or (not single and is_correction)
             )
             if supersede:
                 relation = "corrects" if is_correction else "updates"
@@ -1937,8 +1939,9 @@ class HumanMemory:
                  supersedes_id,created_at,updated_at,value_norm,polarity,modality,
                  valid_from,valid_to,recorded_at,revision,last_confirmed_at,
                  origin_group_id,visibility,allowed_groups,last_accessed_at,
-                 last_reinforced_at,salience,decay_class)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                 last_reinforced_at,salience,decay_class,
+                 source_scope,witnessed_by,disclosure_scope,confidence)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             """,
             (
                 int(uid),
@@ -1971,6 +1974,10 @@ class HumanMemory:
                 stamp,
                 float(salience),
                 decay_class,
+                "group" if str(visibility) == "group" else "public",
+                "[]",
+                "group" if str(visibility) == "group" else "public",
+                0.8,
             ),
         )
         memory_id = int(cur.lastrowid or 0)
@@ -2103,6 +2110,38 @@ class HumanMemory:
         """
         now = int(time.time())
         summary = str(scene.get("summary") or "").strip()[:240]
+        # Privacy gates also apply to shared experiences/commitments: a user
+        # who opted out or asked to be forgotten must not appear in new rows.
+        try:
+            opted = {
+                int(r[0])
+                for r in await self.store.db.execute_fetchall(
+                    "SELECT user_id FROM optouts"
+                )
+            }
+        except Exception:  # noqa: BLE001
+            opted = set()
+        forgotten: dict[int, int] = {}
+        try:
+            for key, value in await self.store.db.execute_fetchall(
+                "SELECT key,value FROM meta WHERE key LIKE 'forgotten_before:%'"
+            ):
+                uid_part = str(key).split(":", 1)[-1]
+                if uid_part.isdigit():
+                    forgotten[int(uid_part)] = int(value or 0)
+        except Exception:  # noqa: BLE001
+            forgotten = {}
+
+        def _row_allowed(row: Any) -> bool:
+            if row.is_bot:
+                return True
+            uid = int(row.user_id)
+            if uid in opted:
+                return False
+            mark = forgotten.get(uid, 0)
+            return not mark or int(row.ts) > mark
+
+        rows = [r for r in rows if _row_allowed(r)]
         bot_rows = [r for r in rows if r.is_bot]
         human_rows = [r for r in rows if not r.is_bot]
         written = 0
@@ -2176,6 +2215,10 @@ class HumanMemory:
                 target_uid = int(last_human.user_id)
             if not target_uid:
                 continue
+            if int(target_uid) in opted:
+                continue
+            if int(row.ts) <= forgotten.get(int(target_uid), 0):
+                continue
             if is_blocked(content, tuple(getattr(self.settings, "blocked_keyword_list", []) or [])):
                 continue
             exists = await self.store.db.execute_fetchall(
@@ -2228,9 +2271,9 @@ class HumanMemory:
             if isinstance(ev, list):
                 ev.append(evidence)
             await self.store.db.execute(
-                """UPDATE person_relationships SET evidence=?, last_seen_ts=MAX(last_seen_ts,?), updated_at=?
+                """UPDATE person_relationships SET evidence=?, last_seen_ts=MAX(last_seen_ts,?)
                    WHERE id=?""",
-                (json.dumps(ev[-8:], ensure_ascii=False), stamp, now, int(rows[0]["id"])),
+                (json.dumps(ev[-8:], ensure_ascii=False), stamp, int(rows[0]["id"])),
             )
             return
         await self.store.db.execute(

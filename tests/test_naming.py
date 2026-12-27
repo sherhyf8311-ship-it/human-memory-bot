@@ -27,7 +27,7 @@ def test_merge_key_ignores_style_not_meaning():
 def test_spellings_keep_what_people_drop():
     assert "gpt63" in spellings("GPT-6.3")
     assert "6.3" in spellings("GPT-6.3")
-    assert spellings("示例群A") == ()
+    assert spellings("测试群B") == ()
 
 
 def test_alias_map_never_merges_two_things():
@@ -45,9 +45,9 @@ def test_typo_resolution_is_unique_or_nothing():
 
 
 def test_chinese_names_tolerate_one_wrong_character_only_when_long():
-    assert close_word("示例名成", "示例名称")
+    assert close_word("阿尔法斯", "阿尔法丝")
     assert not close_word("小明", "小红")
-    assert near_name("示例名成今天在吗", "示例名称")
+    assert near_name("阿尔法斯今天在吗", "阿尔法丝")
     assert not near_name("小明在吗", "小红")
 
 

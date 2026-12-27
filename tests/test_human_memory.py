@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 from app.llm.base import ChatResult
 from app.memory.human import HumanMemory
 from app.memory.db import Store
-from app.onebot import IncomingMessage
+from app.models import IncomingMessage
 from tests.helpers import make_settings
 
 
@@ -47,7 +47,7 @@ def settings_for(db_path, **overrides):
         memory_scene_gap_seconds=180,
         memory_scene_max_messages=120,
         memory_scene_max_chars=12000,
-        group_names="100:示例群",
+        group_names="100:竹林小屋",
         group_whitelist="100",
     )
     values.update(overrides)
@@ -81,7 +81,7 @@ async def test_scene_pipeline_writes_human_memory_and_views(tmp_path):
         await store.db.commit()
         id1 = await add(store, uid=1002, nick="张三", text="我晚上不喝咖啡，会睡不着", ts=now - 20, mid=2)
         id2 = await add(store, uid=1001, nick="李四", text="我也是，一喝咖啡就睡不着", ts=now - 16, mid=3)
-        await add(store, uid=10001, nick="小助手", text="那晚上就别喝啦", ts=now - 12, mid=4, is_bot=True)
+        await add(store, uid=10001, nick="阿尔法", text="那晚上就别喝啦", ts=now - 12, mid=4, is_bot=True)
         extract = json.dumps(
             {
                 "scene": {
@@ -178,9 +178,9 @@ async def test_verify_drops_rhetorical_age_claim(tmp_path):
     await store.init()
     try:
         now = int(time.time())
-        await add(store, uid=10001, nick="小助手", text="示例消息一", ts=now - 60, mid=1, is_bot=True)
-        await add(store, uid=100023, nick="小春", text="示例消息二", ts=now - 50, mid=2)
-        await add(store, uid=100020, nick="小蓝", text="示例消息三", ts=now - 40, mid=3)
+        await add(store, uid=90001, nick="阿尔法", text="16岁都没有", ts=now - 60, mid=1, is_bot=True)
+        await add(store, uid=20003, nick="小张", text="16岁都没有666", ts=now - 50, mid=2)
+        await add(store, uid=20002, nick="小明", text="不到16能怎样。", ts=now - 40, mid=3)
         extract = json.dumps(
             {
                 "scene": {"topic": "年龄玩笑", "summary": "群友在聊 16 岁的话题。", "importance": 2},
@@ -189,10 +189,10 @@ async def test_verify_drops_rhetorical_age_claim(tmp_path):
                         "line": 2,
                         "kind": "身份",
                         "key": "年龄",
-                        "statement": "示例陈述",
+                        "statement": "未满16岁",
                         "scope": "global",
                         "source_type": "self_stated",
-                        "quote": "示例消息三",
+                        "quote": "不到16能怎样。",
                     }
                 ],
                 "relationships": [],
@@ -221,10 +221,10 @@ async def test_verify_drops_rhetorical_age_claim(tmp_path):
         await hm.run(group_ids=[100])
         await hm.aclose()
         rows = await store.db.execute_fetchall(
-            "SELECT * FROM person_memories WHERE user_id=100020"
+            "SELECT * FROM person_memories WHERE user_id=20002"
         )
         assert rows == []
-        detail = await store.memory_profile_detail(100020)
+        detail = await store.memory_profile_detail(20002)
         # profile may not exist yet unless scene created one; no age fact anywhere
         if detail:
             assert all("未满16" not in str(f.get("value")) for f in detail.get("facts", []))
@@ -237,11 +237,11 @@ async def test_single_value_correction_supersedes_old_value(tmp_path):
     await store.init()
     try:
         now = int(time.time())
-        await add(store, uid=300, nick="阿甲", text="我海城大学的", ts=now - 1000, mid=1)
+        await add(store, uid=300, nick="阿甲", text="我哈工程的", ts=now - 1000, mid=1)
         await add(store, uid=300, nick="阿甲", text="不，我其实是哈工大的", ts=now - 10, mid=2)
         extract1 = json.dumps(
             {
-                "scene": {"topic": "学校", "summary": "阿甲说自己在海城大学。", "importance": 2},
+                "scene": {"topic": "学校", "summary": "阿甲说自己在哈工程。", "importance": 2},
                 "memories": [
                     {
                         "line": 1,
@@ -250,7 +250,7 @@ async def test_single_value_correction_supersedes_old_value(tmp_path):
                         "statement": "就读于哈尔滨工程大学",
                         "scope": "global",
                         "source_type": "self_stated",
-                        "quote": "我海城大学的",
+                        "quote": "我哈工程的",
                     }
                 ],
                 "relationships": [],

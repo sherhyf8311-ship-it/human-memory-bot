@@ -10,8 +10,8 @@ __pycache__/
 .env.*
 !.env.example
 providers.json
-providers.rebuild.json
-control_overrides.json
+provider_overrides.json
+provider_secrets.json
 data/
 *.db
 *.db-wal
@@ -20,13 +20,6 @@ keys/
 *.pem
 *_rsa
 id_rsa*
-
-# Android local
-mobile/android/local.properties
-mobile/android/.gradle/
-**/build/
-mobile/android/app/src/main/assets/control_key
-mobile/android/app/src/main/assets/id_rsa
 
 # OS / editor
 .DS_Store

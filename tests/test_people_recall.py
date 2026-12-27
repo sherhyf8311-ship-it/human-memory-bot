@@ -98,7 +98,7 @@ async def test_hand_bound_alias_follows_a_visible_person_across_rooms(bot, store
         message_id=None,
         group_id=2,
         user_id=30,
-        nickname="小红",
+        nickname="测试用户",
         content="今天洛谷黄题卡了七小时",
         ts=NOW - 50,
         is_bot=False,
@@ -106,8 +106,8 @@ async def test_hand_bound_alias_follows_a_visible_person_across_rooms(bot, store
     await store.upsert_profile(
         user_id=30,
         group_id=2,
-        nickname="小红",
-        aliases=["小红"],
+        nickname="测试用户",
+        aliases=["测试别名"],
         facts=[],
         summary="",
         last_extracted_ts=NOW - 1,
@@ -120,9 +120,9 @@ async def test_hand_bound_alias_follows_a_visible_person_across_rooms(bot, store
     from app.memory.people import _targets
 
     targets, local, _ = await _targets(
-        bot, NS(group_id=1, user_id=20, raw={}), "小红是谁", [], NOW, bot.recall
+        bot, NS(group_id=1, user_id=20, raw={}), "测试别名是谁", [], NOW, bot.recall
     )
-    assert targets == {30: "小红"}
+    assert targets == {30: "测试别名"}
     assert 30 not in local  # not a member of this room; the alias came from the profile
 
 

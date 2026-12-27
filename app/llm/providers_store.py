@@ -1,13 +1,13 @@
 """Effective LLM provider config with app-managed overrides and secrets.
 
 The base providers.json stays read-only.  Changes saved from the
-management API are written to two files next to the database:
+overrides are written to two files next to the database:
 
 * ``provider_overrides.json`` — routes and non-secret provider fields
 * ``provider_secrets.json``  — provider name -> API key (never sent back)
 
-At startup (and when the app reads this page) both files are merged onto the
-base config.  API keys are write-only from the API client's point of view.
+At startup (and when the application reads configuration) both files are merged onto the
+base config.  API keys are write-only from the application's point of view.
 """
 
 from __future__ import annotations

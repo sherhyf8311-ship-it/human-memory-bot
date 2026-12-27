@@ -37,9 +37,9 @@ INSERT INTO memory_vectors (doc_id, fingerprint, vector)
 SELECT ?, ?, ? WHERE ({_EPOCH}) = ?
 ON CONFLICT(doc_id) DO UPDATE SET fingerprint = excluded.fingerprint, vector = excluded.vector
 """
-_VERSION = b"bge-small-zh-v1.5:75c43b06:cls-v1\0"
+_VERSION = b"bge-base-zh-v1.5:71e50dc5:cls-v1\0"
 _QUERY_PREFIX = "为这个句子生成表示以用于检索相关文章："
-_DIM = 512
+_DIM = 768
 _BATCH = 8
 _SQL_BATCH = 400
 _CACHE_LIMIT = 16_384
@@ -69,6 +69,11 @@ class _Encoder:
             str(directory / "model_quantized.onnx"),
             options,
             providers=["CPUExecutionProvider"],
+        )
+        log.info(
+            "BGE encoder loaded dir=%s dim=%s",
+            directory.name,
+            _DIM,
         )
 
     def encode(self, texts: list[str]) -> np.ndarray:

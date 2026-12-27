@@ -522,7 +522,7 @@ class Recall:
             return Result("clarify", note="不能唯一确定是哪个群，问清楚群名再答。")
         explicit = "群" in q or any(name in q for name in self.names)
         named_room = target != group or any(name in q for name in self.names)
-        # A direct request ("查一下小黄六级") searches every visible room;
+        # A direct request ("查一下黄兔六级") searches every visible room;
         # an ordinary conversational question stays in its resolved room.
         scope_groups = (
             ({target} if named_room else (set(self.allowed) or {group}))
@@ -824,7 +824,7 @@ class Recall:
         """Where a specific topic is being discussed, without any raw words.
 
         "gpt-6.3" is talked about in several rooms at once: that itself is the
-        memory worth surfacing ("菜菜园子 also talks about 6.3"), not a quote.
+        memory worth surfacing ("另一个群 also talks about 6.3"), not a quote.
         """
         by_group = Counter(m.group for m in matches if m.group != current)
         if len(by_group) < 2:

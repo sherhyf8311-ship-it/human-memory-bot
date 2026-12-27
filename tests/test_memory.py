@@ -190,12 +190,12 @@ async def test_all_profiles_parses_aliases_and_watermarks(store):
         facts=[{"key": "职业", "value": "大学生", "confidence": 0.9}],
         summary="一名大学生",
         last_extracted_ts=now,
-        aliases=["张三", "小蓝"],
+        aliases=["张三", "小明"],
         watermarks={1: now, 2: now - 50},
     )
     profiles = await store.all_profiles()
     profile = next(p for p in profiles if p.user_id == 42)
-    assert profile.aliases == ["张三", "小蓝"]
+    assert profile.aliases == ["张三", "小明"]
     assert profile.watermarks == {1: now, 2: now - 50}
     assert profile.facts[0]["value"] == "大学生"
 
@@ -207,7 +207,7 @@ def test_identity_facts_are_kept_but_dossiers_are_dropped():
         {"key": "真名", "value": "张三", "confidence": 0.9},
         {"key": "学校", "value": "南邮", "confidence": 0.9},
         {"key": "专业", "value": "计算机", "confidence": 0.8},
-        {"key": "单位", "value": "TDK", "confidence": 0.8},
+        {"key": "单位", "value": "测试公司", "confidence": 0.8},
         {"key": "生日", "value": "3 月 8 日", "confidence": 0.7},
         {"key": "身份证", "value": "320102199901011234", "confidence": 0.9},
         {"key": "电话", "value": "13812345678", "confidence": 0.9},
@@ -246,145 +246,35 @@ async def test_member_names_map_both_names_to_the_qq(store):
     assert "群B的昵称" in collected
 
 
-def test_speaker_facts_explain_the_name_mapping():
-    from types import SimpleNamespace
-    from app.bot import QQBot
-    from app.onebot import IncomingMessage
-
-    msg = IncomingMessage(
-        db_id=None,
-        message_id=None,
-        group_id=1,
-        user_id=42,
-        nickname="四号选手",
-        text="hi",
-        ts=1,
-        is_at_bot=False,
-        is_reply_to_bot=False,
-        is_bot=False,
-        raw={},
-        card="四号选手",
-        qq_nickname="阿三",
-    )
-    profile = SimpleNamespace(aliases=["三号选手"], facts=[])
-    facts = QQBot._speaker_facts(msg, profile)
-    assert facts and facts[0]["key"] == "称呼"
-    value = facts[0]["value"]
-    assert "四号选手" in value and "阿三" in value and "三号选手" in value
 
 
 def test_usable_name_rejects_joke_cards():
     from app.memory.parse import usable_name
 
     # Joke cards imitating QQ notices are not names.
-    assert usable_name("憨憨的群主撤回了一条消息，因为有错别") is False
-    assert usable_name("[有人@你] 憨憨的群主回复了你的消息") is False
-    assert usable_name("小男娘最近和你有互动，加好友了解更多") is False
+    assert usable_name("示例群主撤回了一条消息，因为有错别") is False
+    assert usable_name("[有人@你] 示例群主回复了你的消息") is False
+    assert usable_name("[有人@你] 示例用户回复了你的消息") is False
     assert usable_name("⭕⭕⭕") is False
     assert usable_name("") is False
     # Real names pass.
-    assert usable_name("小甜") is True
-    assert usable_name("昵称甲") is True
+    assert usable_name("测试昵称") is True
+    assert usable_name("示例名") is True
     assert usable_name("Potato") is True
 
 
-async def test_person_name_fact_links_all_names_of_one_qq(store):
-    from zoneinfo import ZoneInfo
-    from app.bot import QQBot
-    from tests.helpers import make_settings
-
-    await store.add_message(
-        message_id=1,
-        group_id=100011,
-        user_id=100012,
-        nickname="群名片甲",
-        content="hi",
-        ts=1000,
-        is_bot=False,
-    )
-    await store.touch_member(
-        100011, 100012, qq_nickname="昵称甲", card="群名片甲", ts=1000
-    )
-    await store.upsert_profile(
-        user_id=100012,
-        group_id=100011,
-        nickname="昵称甲",
-        facts=[{"key": "身份", "value": "大学生"}],
-        summary="在校生",
-        last_extracted_ts=1000,
-        aliases=["昵称甲", "群名片甲"],
-    )
-    bot = QQBot(
-        settings=make_settings(),
-        store=store,
-        router=None,
-        client=None,
-        extractor=None,
-        tz=ZoneInfo("Asia/Shanghai"),
-    )
-    profile = await store.get_profile(100012)
-    fact = await bot._person_name_fact(profile, 100011)
-    assert fact is not None and fact["key"] == "称呼"
-    value = fact["value"]
-    # 群名片 and 网名 are both linked to the same person, explicitly.
-    assert "群名片甲" in value and "昵称甲" in value
-    assert "同一个人" in value
 
 
-async def test_display_name_skips_joke_cards():
-    from types import SimpleNamespace
-    from app.bot import _display_name
-
-    profile = SimpleNamespace(
-        nickname="憨憨的群主撤回了一条消息，因为有错别",
-        aliases=["昵称甲", "群名片甲"],
-    )
-    assert _display_name(profile) == "昵称甲"
 
 
 def test_usable_name_rejects_member_status_names():
     from app.memory.parse import usable_name
 
-    assert usable_name("ⓘ憨憨的群友乙：[闪照]") is False
+    assert usable_name("测试群通知：[闪照]") is False
 
 
-async def test_name_fact_never_lists_qq_numbers(store):
-    from zoneinfo import ZoneInfo
-    from app.bot import QQBot
-    from tests.helpers import make_settings
-
-    await store.touch_member(
-        100001, 100019, qq_nickname="Alice", card="", ts=1000
-    )
-    await store.upsert_profile(
-        user_id=100019,
-        group_id=100001,
-        nickname="Alice",
-        facts=[{"key": "马甲", "value": "内部：几个账号是同一个人"}],
-        summary="",
-        last_extracted_ts=1000,
-        aliases=["Alice", "100019", "别名甲"],
-    )
-    bot = QQBot(
-        settings=make_settings(),
-        store=store,
-        router=None,
-        client=None,
-        extractor=None,
-        tz=ZoneInfo("Asia/Shanghai"),
-    )
-    profile = await store.get_profile(100019)
-    fact = await bot._person_name_fact(profile, 100001)
-    value = fact["value"]
-    assert "100019" not in value, "QQ numbers must not be read out as names"
-    assert "Alice" in value
 
 
-def test_rules_keep_multi_account_knowledge_private():
-    from app.prompts import RULES
-
-    assert "小号" in RULES
-    assert "不要报出任何人的 QQ 号" in RULES
 
 
 async def test_touch_member_commits_immediately(store, tmp_path):
@@ -393,14 +283,14 @@ async def test_touch_member_commits_immediately(store, tmp_path):
     import sqlite3
 
     await store.touch_member(
-        100033, 100013, qq_nickname="示例用户", card="", ts=1000
+        10005, 20004, qq_nickname="成员乙", card="", ts=1000
     )
     con = sqlite3.connect(f"file:{tmp_path / 'bot.db'}?mode=ro", uri=True)
     try:
         row = con.execute(
             "SELECT qq_nickname FROM member_names WHERE group_id=? AND user_id=?",
-            (100033, 100013),
+            (10005, 20004),
         ).fetchone()
     finally:
         con.close()
-    assert row is not None and row[0] == "示例用户"
+    assert row is not None and row[0] == "成员乙"

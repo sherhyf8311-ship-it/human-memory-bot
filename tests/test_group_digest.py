@@ -8,13 +8,13 @@ from app.memory.recall import Recall
 from tests.helpers import make_settings
 
 NOW = 2000000
-NAMES = "100006:示例群A|100001:示例群|100007:示例群B|100008:示例群C"
-ALIASES = "100006:示例A|100007:示例B|100008:示例C"
+NAMES = "10002:测试群B|10001:测试群A|10004:测试群C|10003:学习交流群"
+ALIASES = "10002:示例联盟|10004:示例站点|10003:学业交流"
 
 
 def make(store):
     settings = make_settings(
-        group_whitelist="100006,100001,100007,100008,1,2",
+        group_whitelist="10002,10001,10004,10003,1,2",
         group_names=NAMES,
         memory_group_aliases=ALIASES,
         owner_qqs="11",
@@ -25,7 +25,7 @@ def make(store):
     rooms = SimpleNamespace(
         sources=lambda here: _sources(here),
         view=lambda engine, sources: engine,
-        sizes={100006: 22, 100001: 110},
+        sizes={10002: 22, 10001: 110},
     )
     return SimpleNamespace(
         settings=settings,
@@ -39,13 +39,13 @@ def make(store):
 
 async def _sources(here):
     return (
-        {100006: 0, here: 0}
-        if here != 100001
-        else {100006: 0, 100001: 0}
+        {10002: 0, here: 0}
+        if here != 10001
+        else {10002: 0, 10001: 0}
     )
 
 
-async def put(store, uid, text, t=NOW - 60, room=100006, name="成员甲"):
+async def put(store, uid, text, t=NOW - 60, room=10002, name="成员甲"):
     await store.add_message(
         group_id=room,
         user_id=uid,
@@ -64,29 +64,29 @@ async def ask(bot, text, room=1):
 
 def test_short_names_and_aliases():
     s = make_settings(group_names=NAMES, memory_group_aliases=ALIASES)
-    assert match_group(s, "示例A群最近在说什么") == 100006
-    assert match_group(s, "示例A的分数线出来了") is None
-    assert match_group(s, "示例群A") == 100006
-    assert match_group(s, "示例B群里的那个") == 100007
-    assert match_group(s, "示例群C在聊什么") == 100008
+    assert match_group(s, "测试群B最近在说什么") == 10002
+    assert match_group(s, "示例联盟的分数线出来了") is None
+    assert match_group(s, "示例联盟考研群") == 10002
+    assert match_group(s, "示例站点群里的那个") == 10004
+    assert match_group(s, "学习交流群在聊什么") == 10003
     assert match_group(s, "今天吃什么") is None
 
 
 def test_activity_vs_person_questions():
-    assert asks_about_group("示例A群最近在说什么")
-    assert asks_about_group("示例A群怎么样了")
-    assert asks_about_group("示例群A")
-    assert not asks_about_group("示例B群里的那个是谁")
-    assert not asks_about_group("示例B群里的那个")
+    assert asks_about_group("测试群B最近在说什么")
+    assert asks_about_group("测试群B怎么样了")
+    assert asks_about_group("示例联盟考研群")
+    assert not asks_about_group("示例站点群里的那个是谁")
+    assert not asks_about_group("示例站点群里的那个")
 
 
 async def test_group_digest_answers_with_real_lines(store):
     bot = make(store)
     await put(store, 31, "明天资格赛好紧张", name="小明")
     await put(store, 32, "我单词又背串了", name="小红")
-    fact = await group_fact(bot, 100006, NOW)
+    fact = await group_fact(bot, 10002, NOW)
     assert fact["key"] == "群动态"
-    assert "你也在「示例群A」" in fact["value"] and "22 人" in fact["value"]
+    assert "你也在「测试群B」" in fact["value"] and "22 人" in fact["value"]
     assert "明天资格赛好紧张" in fact["value"] and "单词又背串了" in fact["value"]
     assert fact["value"].index("资格赛") < fact["value"].index(
         "单词"
@@ -96,20 +96,20 @@ async def test_group_digest_answers_with_real_lines(store):
 async def test_group_question_in_a_shared_room(store):
     bot = make(store)
     await put(store, 31, "明天资格赛好紧张", name="小明")
-    _, _, others, note = await ask(bot, "示例A群最近在说什么")
-    assert others and others[0][0] == "示例群A"
+    _, _, others, note = await ask(bot, "测试群B最近在说什么")
+    assert others and others[0][0] == "测试群B"
     assert "明天资格赛好紧张" in str(others[0][1])
     assert note == ""
 
 
 async def test_private_or_unknown_group_is_not_opened(store):
     bot = make(store)
-    await put(store, 31, "私事不该外传", room=100001, name="小明")
-    await put(store, 32, "示例A这边在讨论报名", room=100006, name="小红")
-    _, _, others, note = await ask(bot, "示例群在聊什么", room=1)
+    await put(store, 31, "私事不该外传", room=10001, name="小明")
+    await put(store, 32, "示例联盟这边在讨论报名", room=10002, name="小红")
+    _, _, others, note = await ask(bot, "测试群A在聊什么", room=1)
     assert not others and "私下场合" in note
-    _, _, others, note = await ask(bot, "示例A群在说什么", room=100001)
-    assert others and "示例A这边在讨论报名" in str(others)
+    _, _, others, note = await ask(bot, "测试群B在说什么", room=10001)
+    assert others and "示例联盟这边在讨论报名" in str(others)
     assert "私事不该外传" not in str(others)
 
 
@@ -117,7 +117,7 @@ async def test_secret_and_blocked_lines_are_dropped(store):
     bot = make(store)
     await put(store, 31, "这件事别告诉别人哦", name="小明")
     await put(store, 32, "正常的一句群聊", name="小红")
-    fact = await group_fact(bot, 100006, NOW)
+    fact = await group_fact(bot, 10002, NOW)
     assert fact and "别告诉别人" not in fact["value"]
     assert "正常的一句群聊" in fact["value"]
 

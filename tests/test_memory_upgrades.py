@@ -53,7 +53,7 @@ def settings_for(db_path, **overrides):
         memory_scene_gap_seconds=180,
         memory_scene_max_messages=120,
         memory_scene_max_chars=12000,
-        group_names="100:示例群|200:月宫",
+        group_names="100:竹林小屋|200:月宫",
         group_whitelist="100,200",
     )
     values.update(overrides)
@@ -129,7 +129,9 @@ async def test_threads_carry_short_followups_across_scenes(tmp_path):
         hm = HumanMemory(
             store=store,
             router=ScriptedRouter([extract1, extract2], []),
-            settings=settings_for(tmp_path / "bot.db"),
+            settings=settings_for(
+                tmp_path / "bot.db", memory_review_enabled=True
+            ),
             tz=ZoneInfo("Asia/Shanghai"),
         )
         result = await hm.run(group_ids=[100])
@@ -297,10 +299,10 @@ async def test_shared_experience_and_bot_commitment_not_user_evidence(tmp_path):
     try:
         now = int(time.time())
         await add(store, uid=302, nick="阿丙", text="明天帮我查下考试安排", ts=now - 50, mid=1)
-        await add(store, uid=10001, nick="小助手", text="我明天帮你查考试安排", ts=now - 40, mid=2, is_bot=True)
+        await add(store, uid=10001, nick="阿尔法", text="我明天帮你查考试安排", ts=now - 40, mid=2, is_bot=True)
         extract = json.dumps(
             {
-                "scene": {"topic": "查考试安排", "summary": "阿丙请小助手明天帮忙查考试安排，她答应了。", "importance": 3},
+                "scene": {"topic": "查考试安排", "summary": "阿丙请阿尔法明天帮忙查考试安排，她答应了。", "importance": 3},
                 "memories": [],
                 "relationships": [],
                 "prospective": [],
@@ -336,7 +338,7 @@ async def test_review_queue_applies_structured_patch(tmp_path):
     await store.init()
     try:
         now = int(time.time())
-        await add(store, uid=300, nick="阿甲", text="我在海城大学", ts=now - 100, mid=1)
+        await add(store, uid=300, nick="阿甲", text="我在哈工程", ts=now - 100, mid=1)
         row_id = (
             await store.db.execute(
                 """INSERT INTO person_memories
@@ -396,29 +398,6 @@ async def test_review_queue_applies_structured_patch(tmp_path):
         await store.close()
 
 
-def test_memory_usage_note_is_injected_when_memory_exists():
-    from app.prompts import build_chat_messages
-    from app.memory.db import MessageRow
-    from app.onebot import IncomingMessage
-
-    settings = make_settings()
-    msg = IncomingMessage(
-        db_id=1, message_id=1, group_id=100, user_id=300, nickname="阿甲",
-        text="你记得我吗", ts=int(time.time()), is_at_bot=False,
-        is_reply_to_bot=False, is_bot=False, raw={},
-    )
-    messages = build_chat_messages(
-        persona="persona",
-        settings=settings,
-        msg=msg,
-        profile_facts=[{"key": "学校", "value": "哈工大"}],
-        profile_summary="",
-        group_notes=[],
-        recent=[],
-        tz=ZoneInfo("Asia/Shanghai"),
-    )
-    assert "怎么用你记得的事" in messages[-1]["content"]
-    assert "explicit" in messages[-1]["content"]
 
 
 def test_parse_requests_accepts_counter_and_context():

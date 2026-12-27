@@ -164,7 +164,7 @@ async def _targets(bot, msg, text, recent, before, engine):
                 continue
     # Profile aliases for anyone already visible: this room's roster or a
     # name used in a whitelisted room's messages. Memory isolation is off, so
-    # an alias bound once ("小红") follows the person into every room; a
+    # an alias bound once ("恶魔妹妹") follows the person into every room; a
     # person with no visible name never enters.
     for uid, aliases in getattr(engine, "aliases", {}).items():
         names[uid].update(
@@ -186,7 +186,7 @@ async def _targets(bot, msg, text, recent, before, engine):
             except (TypeError, ValueError):
                 continue
     # Add every alias/token from the canonical identity index for users
-    # already visible in this room, so old cards (小明(?), 小菲...) match.
+    # already visible in this room, so old cards (阿明(?), 旧昵称...) match.
     if names:
         try:
             identity = await get_identity_index(bot.store)
@@ -462,7 +462,7 @@ async def people_context(bot, msg, texts, profile, recent, before, *, managing=F
         sources = await scope.sources(group) if scope else {group: 0}
         if scope:
             engine = scope.view(engine, sources)
-        # "示例A群在聊什么": answer from that group's own stored messages, never
+        # "测试群B在聊什么": answer from that group's own stored messages, never
         # from the model's guess about whether she is a member.
         from .group_digest import asks_about_group, group_fact, match_group
 
@@ -683,10 +683,14 @@ async def people_context(bot, msg, texts, profile, recent, before, *, managing=F
                 if used_ids:
                     try:
                         marks = ",".join("?" for _ in used_ids[:20])
+                        now_ts = int(before or time.time())
+                        # Recall reconsolidation (spec §6): reinforce surfaced memories.
                         await bot.store.db.execute(
-                            f"UPDATE person_memories SET last_accessed_at=? "
+                            f"UPDATE person_memories SET last_accessed_at=?, "
+                            f"salience=MIN(1.0, COALESCE(salience,0.5)+0.024), "
+                            f"last_reinforced_at=MAX(COALESCE(last_reinforced_at,0), ?) "
                             f"WHERE id IN ({marks})",
-                            (int(before or time.time()), *used_ids[:20]),
+                            (now_ts, now_ts, *used_ids[:20]),
                         )
                         await bot.store.db.commit()
                     except Exception:  # noqa: BLE001

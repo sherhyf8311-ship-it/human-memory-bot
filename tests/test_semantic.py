@@ -29,7 +29,7 @@ async def index(db):
 
 
 def fake_encode(texts):
-    vectors = np.zeros((len(texts), 512), dtype=np.float32)
+    vectors = np.zeros((len(texts), semantic._DIM), dtype=np.float32)
     for vector, text in zip(vectors, texts):
         vector[0:2] = {"猫": (1, 0), "狗": (0.6, 0.8), "鱼": (-1, 0)}[
             text.removeprefix(semantic._QUERY_PREFIX)
@@ -95,7 +95,8 @@ async def test_deleted_and_malformed_vectors(index, db, monkeypatch):
     assert await index.warm(docs) == 3
     await db.execute("UPDATE memory_vectors SET vector = X'00' WHERE doc_id = 2")
     await db.execute(
-        "UPDATE memory_vectors SET vector = zeroblob(2048) WHERE doc_id = 3"
+        "UPDATE memory_vectors SET vector = zeroblob(?) WHERE doc_id = 3",
+        (semantic._DIM * 4,),
     )
     await db.execute("DELETE FROM memory_vectors WHERE doc_id = 1")
     await db.commit()

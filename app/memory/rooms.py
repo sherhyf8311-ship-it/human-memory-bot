@@ -1,7 +1,7 @@
 """Cross-room visibility.
 
-Size-based isolation was removed by owner decision: every whitelisted room
-shares ordinary memories, and
+The user removed size-based isolation on 2026-12-13 ("算了 不要整什么记忆隔离了
+… 我不让她加小群就是了"): every whitelisted room shares ordinary memories, and
 a room's real member count is no longer consulted. Privacy still comes from the
 content rules (private topics, explicit secrecy, opt-out), not from room size.
 """

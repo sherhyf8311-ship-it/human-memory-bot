@@ -30,7 +30,7 @@ class CapturingRouter:
 
 
 async def test_extraction_sees_other_speakers_and_marks_target(store):
-    """The attribution bug (anonymized fixture): extraction only saw the target's own lines, so
+    """The 张三 数学一 bug: extraction only saw the target's own lines, so
     a chime-in got attributed as her own situation. The prompt must now
     carry the surrounding conversation with names and ★ on the target."""
     now = int(time.time())
@@ -49,7 +49,7 @@ async def test_extraction_sees_other_speakers_and_marks_target(store):
         message_id=600,
         group_id=1,
         user_id=1001,
-        nickname="群友甲",
+        nickname="张三",
         content="数学一能考74分吗",
         ts=now - 280,
     )
@@ -66,7 +66,7 @@ async def test_extraction_sees_other_speakers_and_marks_target(store):
     assert "考研人" in prompt
     assert "数学一太难了" in prompt
     # ...and the target's line is marked with ★.
-    assert "★群友甲" in prompt
+    assert "★张三" in prompt
     # The attribution rule is spelled out.
     assert "不要把别人的话题安到TA头上" in prompt
 
@@ -78,7 +78,7 @@ async def test_chunk_context_includes_neighbors(store):
         message_id=700,
         group_id=1,
         user_id=1001,
-        nickname="群友甲",
+        nickname="张三",
         content="下周有考试",
         ts=now - 200,
     )

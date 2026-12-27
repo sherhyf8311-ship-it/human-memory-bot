@@ -445,7 +445,7 @@ async def run_reviews(
     three times, and a review's audit row/patch/status are committed together
     (rolled back on error) so a transient failure cannot leave half a patch.
     """
-    if not getattr(settings, "memory_review_enabled", True):
+    if not getattr(settings, "memory_review_enabled", False):
         return {"enabled": False, "processed": 0, "failed": 0}
     if router is None:
         return {"enabled": False, "processed": 0, "failed": 0}

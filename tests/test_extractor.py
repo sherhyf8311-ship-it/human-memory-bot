@@ -222,7 +222,7 @@ async def test_extraction_collects_name_aliases(store):
             message_id=99900 + i,
             group_id=2,
             user_id=1001,
-            nickname="小蓝",
+            nickname="小明",
             content=f"另一群的第{i}条",
             ts=now - 100 + i,
         )
@@ -235,7 +235,7 @@ async def test_extraction_collects_name_aliases(store):
 
     profile = await store.get_profile(1001)
     assert profile is not None
-    assert "小蓝" in profile.aliases
+    assert "小明" in profile.aliases
     assert "张三" in profile.aliases
 
 

@@ -52,7 +52,7 @@ def _usable_label(label: Any) -> bool:
 
 
 def _label_tokens(label: Any) -> set[str]:
-    """Matchable pieces of a display name (小明(?) -> 小明, 小明@100035 -> 小明)."""
+    """Matchable pieces of a display name (阿明(?) -> 阿明, 阿明@999999 -> 阿明)."""
     value = clean_label(label)
     out: set[str] = set()
     if len(value) >= 2 and value not in _GENERIC:
@@ -169,7 +169,7 @@ class IdentityIndex:
         def pool(ids: set[int]) -> set[int]:
             return ids if allowed is None else ids & allowed
 
-        # 1) exact whole-label / exact token match (handles 小明 -> 小明(?))
+        # 1) exact whole-label / exact token match (handles 阿明 -> 阿明(?))
         candidates = pool(self._exact.get(key, set()))
         if not candidates:
             candidates = pool(self._token_uids.get(key, set()))

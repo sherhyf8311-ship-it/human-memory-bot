@@ -21,7 +21,7 @@ from datetime import datetime, tzinfo
 from typing import Any, Callable
 
 from ..llm.usage import group_llm_scope
-from ..onebot import IncomingMessage
+from ..models import IncomingMessage
 from ..prompts import build_window_memory_prompt, build_window_verify_prompt
 from ..safety import is_blocked
 from .db import MessageRow, Store
